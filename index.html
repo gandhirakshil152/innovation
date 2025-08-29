@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Manual Stock Trading + Voice</title>
+  <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
+  <style>
+    body {
+      background: linear-gradient(to bottom, #0f0f0f, #000000);
+      font-family: 'Orbitron', sans-serif;
+      color: #00ffd5;
+    }
+    .glow {
+      text-shadow: 0 0 5px #00ffd5, 0 0 10px #00ffd5, 0 0 20px #00ffd5;
+    }
+    .btn {
+      background: #111;
+      border: 2px solid #00ffd5;
+      box-shadow: 0 0 10px #00ffd5;
+      transition: all 0.3s;
+    }
+    .btn:hover {
+      background: #00ffd5;
+      color: #000;
+    }
+  </style>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500&display=swap" rel="stylesheet">
+</head>
+<body class="min-h-screen flex flex-col items-center p-6">
+  <h1 class="text-4xl glow mb-6">📈 Manual + Voice Stock Trader</h1>
+
+  <div class="w-full max-w-2xl grid grid-cols-2 gap-4 mb-6">
+    <div class="bg-gray-900 p-4 rounded-xl border border-teal-500">
+      <h2 class="text-lg glow mb-2">Live Stock Prices</h2>
+      <ul id="stockList" class="space-y-2 text-teal-300"></ul>
+
+      <h2 class="text-lg glow mt-6 mb-2">📦 Portfolio</h2>
+      <ul id="portfolioList" class="space-y-1 text-green-400"></ul>
+    </div>
+
+    <div class="bg-gray-900 p-4 rounded-xl border border-green-500">
+      <h2 class="text-lg glow mb-2">Manual Action</h2>
+      <label class="block mb-2">Select Stock:</label>
+      <select id="stockSelect" class="w-full p-2 rounded text-black mb-4"></select>
+
+      <label class="block mb-2">Quantity:</label>
+      <input id="qty" type="number" min="1" value="1" class="w-full p-2 rounded text-black mb-4">
+
+      <label class="block mb-2">Limit Price (optional):</label>
+      <input id="limitPrice" type="number" min="1" step="0.01" class="w-full p-2 rounded text-black mb-4">
+
+      <label class="block mb-2">Stop Loss Price (optional):</label>
+      <input id="stopLoss" type="number" min="1" step="0.01" class="w-full p-2 rounded text-black mb-4">
+
+      <div class="flex gap-4">
+        <button onclick="manualTrade('BUY')" class="btn px-4 py-2 rounded-xl font-bold">🟢 Buy</button>
+        <button onclick="manualTrade('SELL')" class="btn px-4 py-2 rounded-xl font-bold">🔴 Sell</button>
+      </div>
+
+      <div id="tradeLog" class="mt-4 text-green-300"></div>
+    </div>
+  </div>
+
+  <div class="bg-gray-900 p-4 mt-6 rounded-xl border border-blue-500 w-full max-w-2xl">
+    <h2 class="text-lg glow mb-2">🎙️ Voice Command Executor</h2>
+    <div class="flex items-center space-x-4 mb-3">
+      <button id="micBtn" class="btn px-4 py-2 rounded-xl font-bold">🎤 Start Listening</button>
+      <p id="status" class="text-sm glow">Idle...</p>
+    </div>
+    <p><span class="glow">Heard:</span> <span id="transcript" class="text-teal-300"></span></p>
+    <p><span class="glow">Parsed:</span> <code id="parsedCommand" class="text-green-400"></code></p>
+  </div>
+
+  <div class="bg-gray-900 p-4 mt-6 rounded-xl border border-yellow-500 w-full max-w-2xl">
+    <h2 class="text-lg glow mb-2">🕒 Pending Orders</h2>
+    <ul id="pendingOrdersList" class="text-yellow-300 list-disc ml-4"></ul>
+  </div>
+
+  <div class="bg-gray-900 p-4 mt-6 rounded-xl border border-purple-500 w-full max-w-2xl">
+    <h2 class="text-lg glow mb-2">📜 Order History</h2>
+    <ul id="orderHistoryList" class="text-purple-300 list-disc ml-4"></ul>
+  </div>
+
+  <script>
+    const stocks = {
+      "Reliance": 2750,
+      "TCS": 3650,
+      "Infosys": 1500,
+      "HDFC Bank": 1620,
+      "ICICI Bank": 920
+    };
+
+    const portfolio = {};
+    const pendingOrders = [];
+    const orderHistory = [];
+    const activeStopLosses = [];
+
+    function renderStocks() {
+      const list = document.getElementById("stockList");
+      const select = document.getElementById("stockSelect");
+      list.innerHTML = "";
+      select.innerHTML = "";
+      for (const [name, price] of Object.entries(stocks)) {
+        list.innerHTML += `<li><strong>${name}</strong>: ₹<span id="${name}-price">${price}</span></li>`;
+        select.innerHTML += `<option value="${name}">${name}</option>`;
+      }
+    }
+
+    function simulatePrices() {
+      for (const stock in stocks) {
+        const change = (Math.random() - 0.5) * 10;
+        stocks[stock] = Math.max(1, +(stocks[stock] + change).toFixed(2));
+        document.getElementById(`${stock}-price`).innerText = stocks[stock];
+      }
+      checkPendingOrders();
+      checkStopLosses();
+    }
+
+    function checkPendingOrders() {
+      const newPending = [];
+      pendingOrders.forEach(order => {
+        const currentPrice = stocks[order.symbol];
+        if ((order.action === 'BUY' && currentPrice <= order.price) ||
+            (order.action === 'SELL' && currentPrice >= order.price)) {
+          manualTrade(order.action, order.symbol, order.quantity, order.price, order.stopLoss, true);
+        } else {
+          newPending.push(order);
+        }
+      });
+      pendingOrders.length = 0;
+      pendingOrders.push(...newPending);
+      renderPendingOrders();
+    }
+
+    function checkStopLosses() {
+      const stillActive = [];
+      activeStopLosses.forEach(sl => {
+        const currentPrice = stocks[sl.symbol];
+        if (currentPrice <= sl.stopLoss && (portfolio[sl.symbol] || 0) >= sl.quantity) {
+          manualTrade('SELL', sl.symbol, sl.quantity, null, null, true);
+          document.getElementById("tradeLog").innerText += `\n⚠️ Stop Loss triggered: Sold ${sl.quantity} ${sl.symbol} at ₹${currentPrice}`;
+        } else {
+          stillActive.push(sl);
+        }
+      });
+      activeStopLosses.length = 0;
+      activeStopLosses.push(...stillActive);
+    }
+
+    function renderPortfolio() {
+      const portfolioList = document.getElementById("portfolioList");
+      portfolioList.innerHTML = "";
+      for (const [stock, qty] of Object.entries(portfolio)) {
+        if (qty > 0) {
+          portfolioList.innerHTML += `<li>${stock}: ${qty} shares</li>`;
+        }
+      }
+    }
+
+    function renderPendingOrders() {
+      const list = document.getElementById("pendingOrdersList");
+      list.innerHTML = "";
+      pendingOrders.forEach((order, index) => {
+        list.innerHTML += `<li>${order.action} ${order.quantity} ${order.symbol} at ₹${order.price} <button class='text-red-500' onclick='deletePending(${index})'>❌</button></li>`;
+      });
+    }
+
+    function deletePending(index) {
+      pendingOrders.splice(index, 1);
+      renderPendingOrders();
+    }
+
+    function renderOrderHistory() {
+      const list = document.getElementById("orderHistoryList");
+      list.innerHTML = "";
+      orderHistory.forEach(entry => {
+        list.innerHTML += `<li>${entry.action} ${entry.quantity} ${entry.symbol} at ₹${entry.price}</li>`;
+      });
+    }
+
+    function manualTrade(action, symbol, qty, limitPrice = null, stopLoss = null, fromPending = false) {
+      const stock = symbol || document.getElementById("stockSelect").value;
+      const quantity = qty || parseInt(document.getElementById("qty").value);
+      const inputLimit = fromPending ? limitPrice : (limitPrice || parseFloat(document.getElementById("limitPrice").value) || null);
+      const inputSL = fromPending ? stopLoss : (stopLoss || parseFloat(document.getElementById("stopLoss").value) || null);
+      const marketPrice = stocks[stock];
+      const log = document.getElementById("tradeLog");
+      if (!marketPrice) {
+        log.innerText = `❌ Invalid stock: ${stock}`;
+        return;
+      }
+      if (!fromPending && inputLimit && ((action === "BUY" && marketPrice >= inputLimit) || (action === "SELL" && marketPrice < inputLimit))) {
+        pendingOrders.push({ action, symbol: stock, quantity, price: inputLimit, stopLoss: inputSL });
+        log.innerText = `🕒 Pending: ${action} ${quantity} ${stock} at ₹${inputLimit}`;
+        renderPendingOrders();
+        return;
+      }
+      log.innerText = `✅ ${action} ${quantity} ${stock} at ₹${marketPrice}`;
+      orderHistory.push({ action, symbol: stock, quantity, price: marketPrice });
+
+      if (action === 'BUY') {
+        portfolio[stock] = (portfolio[stock] || 0) + quantity;
+        if (inputSL) {
+          activeStopLosses.push({ symbol: stock, quantity, stopLoss: inputSL });
+        }
+      } else if (action === 'SELL') {
+        portfolio[stock] = Math.max(0, (portfolio[stock] || 0) - quantity);
+      }
+
+      renderPortfolio();
+      renderOrderHistory();
+    }
+
+    function submitVoiceTrade(command) {
+      if (!command || !command.action || !command.instrument || !command.quantity) {
+        status.innerText = "❌ Invalid parsed command.";
+        return;
+      }
+
+      document.getElementById("stockSelect").value = command.instrument;
+      document.getElementById("qty").value = command.quantity;
+      document.getElementById("limitPrice").value = command.order_type === "LIMIT" ? (command.price || "") : "";
+      document.getElementById("stopLoss").value = command.stopLoss || "";
+
+      document.getElementById("tradeLog").innerText = `📝 Voice filled: ${command.action} ${command.quantity} ${command.instrument} ${command.order_type === "LIMIT" ? "at ₹" + command.price : "at market"}${command.stopLoss ? ", SL ₹" + command.stopLoss : ""}. Now click \"${command.action}\" manually.`;
+    }
+
+    const micBtn = document.getElementById('micBtn');
+    const transcriptDisplay = document.getElementById('transcript');
+    const parsedDisplay = document.getElementById('parsedCommand');
+    const status = document.getElementById('status');
+
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const recognition = new SpeechRecognition();
+    recognition.lang = 'en-US';
+    recognition.interimResults = false;
+
+    micBtn.addEventListener('click', () => {
+      recognition.start();
+      status.innerText = '🎧 Listening...';
+    });
+
+    recognition.onresult = (e) => {
+      const command = e.results[0][0].transcript;
+      transcriptDisplay.innerText = command;
+      const parsed = parseVoiceCommand(command);
+      parsedDisplay.innerText = JSON.stringify(parsed, null, 2);
+      status.innerText = '✅ Command recognized';
+      if (!parsed.error) submitVoiceTrade(parsed);
+    };
+
+    recognition.onerror = (e) => {
+      status.innerText = `❌ Error: ${e.error}`;
+    };
+
+    function parseVoiceCommand(text) {
+      const pattern = /(buy|sell)\s+(\d+)\s*(share|shares)?\s*(of)?\s*(Reliance|TCS|Infosys|HDFC Bank|ICICI Bank)(?:\s+at\s+(market|limit)(?:\s+price)?(?:\s+(\d+(\.\d+)?))?)?(?:[\s,]*with\s+stop\s+loss\s+(\d+(\.\d+)?))?/i;
+      const match = text.match(pattern);
+      if (!match) return { error: "Could not parse command" };
+      return {
+        action: match[1].toUpperCase(),
+        quantity: parseInt(match[2]),
+        instrument: match[5],
+        order_type: match[6] ? match[6].toUpperCase() : "MARKET",
+        price: match[7] ? parseFloat(match[7]) : null,
+        stopLoss: match[10] ? parseFloat(match[10]) : null
+      };
+    }
+
+    setInterval(simulatePrices, 2000);
+    renderStocks();
+  </script>
+</body>
+</html>
